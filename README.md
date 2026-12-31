@@ -11,7 +11,7 @@ pip install -r requirements.txt
 ```
 
 ## Run
-
+When the first frame appears, drag a box around the eyes.
 Put your own video in this folder, name it `eyes.mp4`, then:
 
 ```bash
