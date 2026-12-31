@@ -18,7 +18,55 @@ INTRO_DURATION = 2.5      # Seconds for the scatter-to-eyes intro animation
 ASCII_CHARS = " .:-=+*#%@"
 
 
-def load_video_frames(path, cols):
+def fit(w, h):
+    """Returns a size with the same shape that fits on the screen."""
+    screen_w, screen_h = pygame.display.get_desktop_sizes()[0]
+    scale = min(1.0, screen_w * 0.9 / w, screen_h * 0.8 / h)
+    return max(1, int(w * scale)), max(1, int(h * scale))
+
+
+def select_eyes(path):
+    """Shows the first frame so you can drag a box around the eyes."""
+    cap = cv2.VideoCapture(path)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        print(f"Error: Could not open video '{path}'")
+        sys.exit(1)
+
+    h, w = frame.shape[:2]
+    view_w, view_h = fit(w, h)
+    small = cv2.cvtColor(cv2.resize(frame, (view_w, view_h)), cv2.COLOR_BGR2RGB)
+    picture = pygame.image.frombuffer(small.tobytes(), (view_w, view_h), "RGB")
+    screen = pygame.display.set_mode((view_w, view_h))
+    pygame.display.set_caption("Drag a box around the eyes")
+    start = None
+
+    while True:
+        screen.blit(picture, (0, 0))
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                sys.exit()
+            elif event.type == pygame.MOUSEBUTTONDOWN:
+                start = event.pos
+            elif event.type == pygame.MOUSEBUTTONUP and start:
+                box = pygame.Rect(start, (event.pos[0] - start[0], event.pos[1] - start[1]))
+                box.normalize()
+                start = None
+                if box.width > 20 and box.height > 10:
+                    sx, sy = w / view_w, h / view_h
+                    return (int(box.x * sx), int(box.y * sy),
+                            int(box.width * sx), int(box.height * sy))
+        if start:
+            x, y = pygame.mouse.get_pos()
+            box = pygame.Rect(start, (x - start[0], y - start[1]))
+            box.normalize()
+            pygame.draw.rect(screen, (255, 255, 255), box, 2)
+        pygame.display.flip()
+        pygame.time.wait(16)
+
+
+def load_video_frames(path, cols, box):
     """Loads video frames, computes a global contrast range, and maps them to ASCII."""
     cap = cv2.VideoCapture(path)
     if not cap.isOpened():
@@ -33,7 +81,8 @@ def load_video_frames(path, cols):
         if not ret:
             break
 
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        x, y, bw, bh = box
+        gray = cv2.cvtColor(frame[y:y + bh, x:x + bw], cv2.COLOR_BGR2GRAY)
         if rows is None:
             h, w = gray.shape
             # Adjust height for rectangular monospace character aspect ratio
@@ -67,13 +116,15 @@ def load_video_frames(path, cols):
 
 
 def main():
+    pygame.init()
+    box = select_eyes(VIDEO_PATH)
     print("Loading and processing video frames...")
-    ascii_frames, rows = load_video_frames(VIDEO_PATH, COLS)
+    ascii_frames, rows = load_video_frames(VIDEO_PATH, COLS, box)
     win_w = COLS * CELL_W
     win_h = rows * CELL_H
 
-    pygame.init()
-    screen = pygame.display.set_mode((win_w, win_h))
+    window = pygame.display.set_mode(fit(win_w, win_h))
+    screen = pygame.Surface((win_w, win_h))  # draw here, then shrink to fit
     pygame.display.set_caption("ASCII Eyes")
     clock = pygame.time.Clock()
 
@@ -137,6 +188,7 @@ def main():
 
             frame_idx = (frame_idx + 1) % len(ascii_frames)
 
+        window.blit(pygame.transform.smoothscale(screen, window.get_size()), (0, 0))
         pygame.display.flip()
 
     pygame.quit()
